@@ -108,17 +108,96 @@
       padding: 16px;
       margin-top: 16px;
     }
-    .saved-item {
+    .hidden { display: none; }
+    .welcome-card {
+      text-align: center;
+      padding: 28px 20px;
+    }
+    .welcome-card h2 {
+      margin: 0 0 8px;
+      font-size: 20px;
+    }
+    .welcome-card p {
+      margin: 0 0 18px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    .big-paste-btn {
+      width: 100%;
+      max-width: 320px;
+      padding: 14px 20px;
+      font-size: 16px;
+      border-radius: 12px;
+    }
+    .auto-ai-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .ai-card {
+      background: var(--surface);
+      border: 1px solid var(--accent);
+      border-radius: 12px;
+      padding: 16px;
+      margin: 12px 0 22px;
+    }
+    .ai-header {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      gap: 10px;
-      padding: 10px 0;
-      border-bottom: 1px solid var(--border);
+      gap: 8px;
+      margin-bottom: 10px;
+      font-weight: 600;
+      font-size: 15px;
     }
-    .saved-item:last-child { border-bottom: none; }
-    .saved-link { color: var(--text); text-decoration: none; font-size: 15px; font-weight: 500; cursor: pointer; }
-    .hidden { display: none; }
+    .ai-body {
+      font-size: 15px;
+      line-height: 1.75;
+      white-space: pre-wrap;
+    }
+    .ai-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .ai-actions a.btn-link {
+      display: inline-block;
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      text-decoration: none;
+    }
+    .key-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .key-row input {
+      flex: 1;
+      min-width: 160px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+    .muted-note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 8px;
+    }
   </style>
 </head>
 <body>
@@ -131,12 +210,30 @@
       <button id="fontMinus" title="縮小字體">A-</button>
       <button id="fontPlus" title="放大字體">A+</button>
       <button id="themeBtn" title="切換底色">深色</button>
-      <button id="saveBtn" class="hidden">收藏</button>
-      <button id="listBtn">清單</button>
+      <button id="aiBtn" class="hidden" title="AI 懶人包">✨ 懶人包</button>
+      <button id="keyBtn" title="設定通關密語">🔑</button>
     </div>
   </header>
 
   <main>
+    <div id="keyBox" class="card hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <strong>🔑 通關密語設定（一次性輸入）</strong>
+        <button id="closeKeyBtn">關閉</button>
+      </div>
+      <div id="keyStatus" class="muted-note" style="margin-top:6px;"></div>
+      <div class="key-row">
+        <input id="keyInput" type="password" placeholder="輸入通關密語解鎖站內 AI 懶人包..." autocomplete="off" />
+        <button class="primary" id="saveKeyBtn">驗證並記住</button>
+        <button id="clearKeyBtn" class="hidden">清除密語</button>
+      </div>
+      <label id="autoAiWrap" class="auto-ai-row hidden">
+        <input id="autoAiCheck" type="checkbox" />
+        <span>淨化完成後自動在頂部展開 AI 懶人包</span>
+      </label>
+      <div id="keyMsg" class="muted-note"></div>
+    </div>
+
     <div id="statusBox" class="card hidden"></div>
 
     <div id="readerView" class="hidden">
@@ -146,12 +243,15 @@
         <span id="artByline"></span>
         <a id="artOriginal" href="#" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">查看原文</a>
       </div>
+      <div id="aiBox" class="ai-card hidden"></div>
       <article id="artContent"></article>
     </div>
 
-    <div id="listView" class="card">
-      <h3 style="margin-top:0">稍後閱讀清單（本機離線保存）</h3>
-      <div id="savedList"></div>
+    <div id="welcomeView" class="card welcome-card">
+      <h2>清淨閱讀器 StillRead</h2>
+      <p>複製 FB 留言或新聞連結（夾雜文字也沒關係），按一下立即去除廣告並閱讀。</p>
+      <button class="primary big-paste-btn" id="pasteGoBtn">📋 一鍵貼上並淨化</button>
+      <div id="pasteHint" class="muted-note" style="margin-top:12px;">也可直接在上方貼上網址（貼上即自動淨化），或從瀏覽器分享開啟。</div>
     </div>
   </main>
 
@@ -163,8 +263,185 @@
     let currentTheme = localStorage.getItem('cr_theme') || 'dark';
     let fontSize = parseInt(localStorage.getItem('cr_fontSize') || '18', 10);
     let currentArticle = null;
+    let cachedSummaryUrl = '';
+    let cachedSummaryText = '';
 
     const el = (id) => document.getElementById(id);
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function getPasscode() {
+      return (localStorage.getItem('cr_passcode') || '').trim();
+    }
+
+    function isAutoAiEnabled() {
+      return localStorage.getItem('cr_autoAi') === '1';
+    }
+
+    function updateKeyUi() {
+      const hasKey = Boolean(getPasscode());
+      el('keyBtn').textContent = hasKey ? '🔓' : '🔑';
+      el('keyBtn').title = hasKey ? '已解鎖站內 AI 懶人包（點擊管理）' : '設定通關密語';
+      el('keyStatus').textContent = hasKey
+        ? '目前狀態：已解鎖站內 AI 懶人包（已記住在本機，免重複輸入）。'
+        : '目前狀態：一般模式（點「✨ 懶人包」可一鍵複製去問 Gemini / ChatGPT）。';
+      el('clearKeyBtn').classList.toggle('hidden', !hasKey);
+      el('autoAiWrap').classList.toggle('hidden', !hasKey);
+      el('autoAiCheck').checked = isAutoAiEnabled();
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand('copy');
+          ta.remove();
+          return ok;
+        } catch {
+          return false;
+        }
+      }
+    }
+
+    function buildAiPrompt() {
+      const title = currentArticle?.title || '';
+      const url = currentArticle?.url || '';
+      const plain = (el('artContent').innerText || '').replace(/\s+/g, ' ').trim().slice(0, 8000);
+      return `請用繁體中文（台灣慣用語）幫我整理這篇文章的懶人包，格式為：\n【一句話重點】\n【3～5 個關鍵重點條列】\n\n標題：${title}\n網址：${url}\n\n內容：\n${plain}`;
+    }
+
+    async function showCopyToAiPanel(customMessage) {
+      const promptText = buildAiPrompt();
+      const copied = await copyText(promptText);
+      const statusLine = customMessage
+        ? `<div style="margin-bottom:8px;color:var(--muted);font-size:13px;">${escapeHtml(customMessage)}</div>`
+        : '';
+      const copyNotice = copied
+        ? '✅ 已自動複製「懶人包指令＋文章全文」，點下方開啟 AI 後直接貼上即可！'
+        : '請點下方「複製全文指令」，再貼給 Gemini 或 ChatGPT：';
+      el('aiBox').innerHTML = `
+        <div class="ai-header">
+          <span>✨ AI 懶人包（免額度外連模式）</span>
+          <button onclick="document.getElementById('aiBox').classList.add('hidden')">收起</button>
+        </div>
+        ${statusLine}
+        <div style="font-size:14px;">${copyNotice}</div>
+        <div class="ai-actions">
+          <button class="primary" id="copyPromptBtn">複製全文指令</button>
+          <a class="btn-link" href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer">打開 Gemini ↗</a>
+          <a class="btn-link" href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">打開 ChatGPT ↗</a>
+        </div>
+        <div class="muted-note">
+          有通關密語嗎？<a href="#" id="openKeyFromAi" style="color:var(--accent)">點此一次性輸入，解鎖站內直接生成</a>
+        </div>
+      `;
+      el('aiBox').classList.remove('hidden');
+      el('copyPromptBtn').onclick = async () => {
+        const ok = await copyText(buildAiPrompt());
+        el('copyPromptBtn').textContent = ok ? '已複製！' : '複製失敗';
+        setTimeout(() => {
+          if (el('copyPromptBtn')) el('copyPromptBtn').textContent = '複製全文指令';
+        }, 1500);
+      };
+      el('openKeyFromAi').onclick = (e) => {
+        e.preventDefault();
+        el('keyBox').classList.remove('hidden');
+        el('keyInput').focus();
+      };
+    }
+
+    function renderSummaryCard(summaryText, cached) {
+      el('aiBox').innerHTML = `
+        <div class="ai-header">
+          <span>✨ AI 懶人包${cached ? '（快取）' : ''}</span>
+          <button onclick="document.getElementById('aiBox').classList.add('hidden')">收起</button>
+        </div>
+        <div class="ai-body">${escapeHtml(summaryText)}</div>
+        <div class="ai-actions">
+          <button id="copySummaryBtn">複製懶人包</button>
+          <button id="copyFullForAiBtn">改去問 Gemini / ChatGPT</button>
+        </div>
+      `;
+      el('aiBox').classList.remove('hidden');
+      el('copySummaryBtn').onclick = async () => {
+        const ok = await copyText(summaryText);
+        el('copySummaryBtn').textContent = ok ? '已複製！' : '複製失敗';
+        setTimeout(() => {
+          if (el('copySummaryBtn')) el('copySummaryBtn').textContent = '複製懶人包';
+        }, 1500);
+      };
+      el('copyFullForAiBtn').onclick = () => showCopyToAiPanel('');
+    }
+
+    async function runAiSummary() {
+      if (!currentArticle) return;
+
+      const passcode = getPasscode();
+      if (!passcode) {
+        await showCopyToAiPanel('');
+        return;
+      }
+
+      if (cachedSummaryUrl === currentArticle.url && cachedSummaryText) {
+        if (!el('aiBox').classList.contains('hidden')) {
+          el('aiBox').classList.add('hidden');
+        } else {
+          renderSummaryCard(cachedSummaryText, true);
+        }
+        return;
+      }
+
+      el('aiBox').innerHTML = `
+        <div class="ai-header"><span>✨ AI 懶人包</span></div>
+        <div style="font-size:14px;color:var(--muted);">正在整理繁體中文重點中，請稍候...</div>
+      `;
+      el('aiBox').classList.remove('hidden');
+
+      try {
+        const res = await fetch(`${WORKER_URL}/summarize`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Passcode': passcode,
+          },
+          body: JSON.stringify({
+            title: currentArticle.title,
+            url: currentArticle.url,
+            text: el('artContent').innerText || '',
+            passcode,
+          }),
+        });
+        const data = await res.json();
+        if (res.status === 401 || data.code === 'UNAUTHORIZED') {
+          localStorage.removeItem('cr_passcode');
+          updateKeyUi();
+          await showCopyToAiPanel('通關密語驗證失敗（可能已變更），已先切換為免額度模式。');
+          return;
+        }
+        if (!data.ok || !data.summary) {
+          throw new Error(data.error || 'AI 暫時無法產生懶人包');
+        }
+        cachedSummaryUrl = currentArticle.url;
+        cachedSummaryText = data.summary;
+        renderSummaryCard(data.summary, Boolean(data.cached));
+      } catch (err) {
+        await showCopyToAiPanel(err.message || '站內 AI 暫時忙碌，已切換為免額度複製模式。');
+      }
+    }
 
     function applyPrefs() {
       document.documentElement.setAttribute('data-theme', currentTheme);
@@ -187,28 +464,6 @@
 
     function hideStatus() { el('statusBox').classList.add('hidden'); }
 
-    function getSaved() {
-      try { return JSON.parse(localStorage.getItem('cr_saved') || '[]'); }
-      catch { return []; }
-    }
-
-    function renderSavedList() {
-      const items = getSaved();
-      if (!items.length) {
-        el('savedList').innerHTML = '<p style="color:var(--muted);margin:0">目前還沒有收藏的文章。</p>';
-        return;
-      }
-      el('savedList').innerHTML = items.map((item, idx) => `
-        <div class="saved-item">
-          <div style="flex:1">
-            <div class="saved-link" onclick="openSaved(${idx})">${item.title}</div>
-            <div style="font-size:12px;color:var(--muted)">${item.siteName}</div>
-          </div>
-          <button onclick="removeSaved(${idx})">刪除</button>
-        </div>
-      `).join('');
-    }
-
     function displayArticle(data) {
       currentArticle = data;
       el('artTitle').textContent = data.title;
@@ -218,31 +473,27 @@
       el('artContent').innerHTML = data.content;
       el('urlInput').value = data.url;
       el('readerView').classList.remove('hidden');
-      el('listView').classList.add('hidden');
-      el('saveBtn').classList.remove('hidden');
+      el('welcomeView').classList.add('hidden');
+      el('aiBtn').classList.remove('hidden');
+      el('aiBox').classList.add('hidden');
+      el('aiBox').innerHTML = '';
+      cachedSummaryUrl = '';
+      cachedSummaryText = '';
       hideStatus();
       window.scrollTo({ top: 0, behavior: 'instant' });
+      if (getPasscode() && isAutoAiEnabled()) {
+        runAiSummary();
+      }
     }
-
-    window.openSaved = (idx) => {
-      const items = getSaved();
-      if (items[idx]) displayArticle(items[idx]);
-    };
-
-    window.removeSaved = (idx) => {
-      const items = getSaved();
-      items.splice(idx, 1);
-      localStorage.setItem('cr_saved', JSON.stringify(items));
-      renderSavedList();
-    };
 
     async function loadUrl(rawInput) {
       const target = extractFirstUrl(rawInput);
       if (!target) return;
 
-      el('listView').classList.add('hidden');
+      el('welcomeView').classList.add('hidden');
       el('readerView').classList.add('hidden');
-      el('saveBtn').classList.add('hidden');
+      el('aiBtn').classList.add('hidden');
+      el('aiBox').classList.add('hidden');
       showStatus('正在淨化排版中...');
 
       try {
@@ -264,29 +515,92 @@
     el('urlInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') loadUrl(el('urlInput').value);
     });
+    el('urlInput').addEventListener('paste', () => {
+      setTimeout(() => {
+        const val = el('urlInput').value;
+        if (extractFirstUrl(val)) loadUrl(val);
+      }, 0);
+    });
+    el('pasteGoBtn').onclick = async () => {
+      try {
+        const clip = await navigator.clipboard.readText();
+        const url = extractFirstUrl(clip);
+        if (!url) {
+          el('pasteHint').textContent = '剪貼簿裡目前沒有找到網址，請先複製新聞連結再試。';
+          return;
+        }
+        el('urlInput').value = url;
+        loadUrl(url);
+      } catch {
+        el('pasteHint').textContent = '請直接點上方輸入框長按「貼上」，就會自動開始淨化！';
+        el('urlInput').focus();
+      }
+    };
     el('fontMinus').onclick = () => { fontSize = Math.max(14, fontSize - 2); applyPrefs(); };
     el('fontPlus').onclick = () => { fontSize = Math.min(28, fontSize + 2); applyPrefs(); };
     el('themeBtn').onclick = () => {
       currentTheme = themes[(themes.indexOf(currentTheme) + 1) % themes.length];
       applyPrefs();
     };
-    el('saveBtn').onclick = () => {
-      if (!currentArticle) return;
-      const items = getSaved().filter((i) => i.url !== currentArticle.url);
-      items.unshift(currentArticle);
-      localStorage.setItem('cr_saved', JSON.stringify(items.slice(0, 50)));
-      el('saveBtn').textContent = '已收藏';
-      setTimeout(() => (el('saveBtn').textContent = '收藏'), 1200);
+    el('autoAiCheck').onchange = () => {
+      localStorage.setItem('cr_autoAi', el('autoAiCheck').checked ? '1' : '0');
     };
-    el('listBtn').onclick = () => {
-      renderSavedList();
-      el('listView').classList.toggle('hidden');
+    el('aiBtn').onclick = () => runAiSummary();
+    el('keyBtn').onclick = () => {
+      el('keyMsg').textContent = '';
+      el('keyBox').classList.toggle('hidden');
+      if (!el('keyBox').classList.contains('hidden')) el('keyInput').focus();
     };
+    el('closeKeyBtn').onclick = () => el('keyBox').classList.add('hidden');
+    el('clearKeyBtn').onclick = () => {
+      localStorage.removeItem('cr_passcode');
+      el('keyInput').value = '';
+      el('keyMsg').textContent = '已清除本機通關密語。';
+      updateKeyUi();
+    };
+    el('saveKeyBtn').onclick = async () => {
+      const code = el('keyInput').value.trim();
+      if (!code) {
+        el('keyMsg').textContent = '請輸入通關密語。';
+        return;
+      }
+      el('keyMsg').textContent = '驗證中...';
+      try {
+        const res = await fetch(`${WORKER_URL}/verify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passcode: code }),
+        });
+        const data = await res.json();
+        if (!data.ok) {
+          el('keyMsg').textContent = `❌ ${data.error || '通關密語不正確'}`;
+          return;
+        }
+        localStorage.setItem('cr_passcode', code);
+        el('keyInput').value = '';
+        el('keyMsg').textContent = '✅ 驗證成功！已記住在本機，之後免再輸入。';
+        updateKeyUi();
+      } catch {
+        el('keyMsg').textContent = '❌ 無法連線驗證，請稍後再試。';
+      }
+    };
+    el('keyInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') el('saveKeyBtn').click();
+    });
 
     applyPrefs();
-    renderSavedList();
+    updateKeyUi();
 
     const params = new URLSearchParams(location.search);
+    const incomingKey = (params.get('key') || '').trim();
+    if (incomingKey) {
+      localStorage.setItem('cr_passcode', incomingKey);
+      updateKeyUi();
+      params.delete('key');
+      const cleanSearch = params.toString();
+      history.replaceState(null, '', cleanSearch ? `?${cleanSearch}` : location.pathname);
+    }
+
     const incoming = params.get('url') || params.get('text') || '';
     if (incoming) {
       el('urlInput').value = incoming;
