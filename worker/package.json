@@ -1,0 +1,9 @@
+{
+  "name": "clean-reader-worker",
+  "version": "1.0.0",
+  "main": "worker.js",
+  "dependencies": {
+    "@mozilla/readability": "^0.5.0",
+    "linkedom": "^0.18.5"
+  }
+}

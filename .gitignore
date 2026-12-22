@@ -1,0 +1,16 @@
+# Node / Cloudflare Wrangler
+node_modules/
+worker/node_modules/
+.wrangler/
+worker/.wrangler/
+.dev.vars
+worker/.dev.vars
+.env
+.env.*
+
+# 個人實驗與系統暫存檔
+local_lab/
+.agents/
+.DS_Store
+Thumbs.db
+*.log

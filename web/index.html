@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>清淨閱讀器</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f4f4f5;
+      --text: #18181b;
+      --muted: #71717a;
+      --border: #e4e4e7;
+      --accent: #2563eb;
+      --font-size: 18px;
+    }
+    [data-theme="sepia"] {
+      --bg: #f6f0e1;
+      --surface: #ebe2cc;
+      --text: #3b3022;
+      --muted: #786650;
+      --border: #dcd0b8;
+      --accent: #b45309;
+    }
+    [data-theme="dark"] {
+      --bg: #141416;
+      --surface: #202024;
+      --text: #e4e4e7;
+      --muted: #a1a1aa;
+      --border: #2e2e33;
+      --accent: #60a5fa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif;
+      line-height: 1.85;
+      transition: background 0.2s, color 0.2s;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: var(--bg);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .url-bar {
+      display: flex;
+      flex: 1;
+      min-width: 220px;
+      gap: 6px;
+    }
+    input[type="url"] {
+      flex: 1;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+    }
+    button {
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    .controls { display: flex; gap: 6px; align-items: center; }
+    main { max-width: 720px; margin: 0 auto; padding: 20px 18px 80px; }
+    .meta {
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 18px;
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    h1.article-title { font-size: 1.65em; line-height: 1.35; margin: 8px 0 12px; }
+    article { font-size: var(--font-size); word-break: break-word; }
+    article img { max-width: 100%; height: auto; border-radius: 8px; margin: 14px auto; display: block; }
+    article p { margin: 0 0 1.15em; }
+    article a { color: var(--accent); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-top: 16px;
+    }
+    .saved-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .saved-item:last-child { border-bottom: none; }
+    .saved-link { color: var(--text); text-decoration: none; font-size: 15px; font-weight: 500; cursor: pointer; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="url-bar">
+      <input id="urlInput" type="url" placeholder="貼上新聞網址..." />
+      <button class="primary" id="loadBtn">淨化</button>
+    </div>
+    <div class="controls">
+      <button id="fontMinus" title="縮小字體">A-</button>
+      <button id="fontPlus" title="放大字體">A+</button>
+      <button id="themeBtn" title="切換底色">深色</button>
+      <button id="saveBtn" class="hidden">收藏</button>
+      <button id="listBtn">清單</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="statusBox" class="card hidden"></div>
+
+    <div id="readerView" class="hidden">
+      <h1 class="article-title" id="artTitle"></h1>
+      <div class="meta">
+        <span id="artSite"></span>
+        <span id="artByline"></span>
+        <a id="artOriginal" href="#" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">查看原文</a>
+      </div>
+      <article id="artContent"></article>
+    </div>
+
+    <div id="listView" class="card">
+      <h3 style="margin-top:0">稍後閱讀清單（本機離線保存）</h3>
+      <div id="savedList"></div>
+    </div>
+  </main>
+
+  <script>
+    const WORKER_URL = 'https://clean-reader-worker.stillread.workers.dev';
+
+    const themes = ['dark', 'sepia', 'light'];
+    const themeLabels = { dark: '深色', sepia: '米白', light: '亮白' };
+    let currentTheme = localStorage.getItem('cr_theme') || 'dark';
+    let fontSize = parseInt(localStorage.getItem('cr_fontSize') || '18', 10);
+    let currentArticle = null;
+
+    const el = (id) => document.getElementById(id);
+
+    function applyPrefs() {
+      document.documentElement.setAttribute('data-theme', currentTheme);
+      document.documentElement.style.setProperty('--font-size', fontSize + 'px');
+      el('themeBtn').textContent = themeLabels[currentTheme];
+      localStorage.setItem('cr_theme', currentTheme);
+      localStorage.setItem('cr_fontSize', fontSize);
+    }
+
+    function extractFirstUrl(str) {
+      if (!str) return '';
+      const match = str.match(/https?:\/\/[^\s"'<>]+/i);
+      return match ? match[0] : '';
+    }
+
+    function showStatus(html) {
+      el('statusBox').innerHTML = html;
+      el('statusBox').classList.remove('hidden');
+    }
+
+    function hideStatus() { el('statusBox').classList.add('hidden'); }
+
+    function getSaved() {
+      try { return JSON.parse(localStorage.getItem('cr_saved') || '[]'); }
+      catch { return []; }
+    }
+
+    function renderSavedList() {
+      const items = getSaved();
+      if (!items.length) {
+        el('savedList').innerHTML = '<p style="color:var(--muted);margin:0">目前還沒有收藏的文章。</p>';
+        return;
+      }
+      el('savedList').innerHTML = items.map((item, idx) => `
+        <div class="saved-item">
+          <div style="flex:1">
+            <div class="saved-link" onclick="openSaved(${idx})">${item.title}</div>
+            <div style="font-size:12px;color:var(--muted)">${item.siteName}</div>
+          </div>
+          <button onclick="removeSaved(${idx})">刪除</button>
+        </div>
+      `).join('');
+    }
+
+    function displayArticle(data) {
+      currentArticle = data;
+      el('artTitle').textContent = data.title;
+      el('artSite').textContent = data.siteName;
+      el('artByline').textContent = data.byline ? `・${data.byline}` : '';
+      el('artOriginal').href = data.url;
+      el('artContent').innerHTML = data.content;
+      el('urlInput').value = data.url;
+      el('readerView').classList.remove('hidden');
+      el('listView').classList.add('hidden');
+      el('saveBtn').classList.remove('hidden');
+      hideStatus();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+
+    window.openSaved = (idx) => {
+      const items = getSaved();
+      if (items[idx]) displayArticle(items[idx]);
+    };
+
+    window.removeSaved = (idx) => {
+      const items = getSaved();
+      items.splice(idx, 1);
+      localStorage.setItem('cr_saved', JSON.stringify(items));
+      renderSavedList();
+    };
+
+    async function loadUrl(rawInput) {
+      const target = extractFirstUrl(rawInput);
+      if (!target) return;
+
+      el('listView').classList.add('hidden');
+      el('readerView').classList.add('hidden');
+      el('saveBtn').classList.add('hidden');
+      showStatus('正在淨化排版中...');
+
+      try {
+        const res = await fetch(`${WORKER_URL}?url=${encodeURIComponent(target)}`);
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || '解析失敗');
+        displayArticle(data);
+        const nextQuery = `?url=${encodeURIComponent(data.url)}`;
+        if (location.search !== nextQuery) history.replaceState(null, '', nextQuery);
+      } catch (err) {
+        showStatus(`
+          <div style="margin-bottom:10px">${err.message}</div>
+          <a href="${target}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">直接開啟原網頁（建議用 Safari 閱讀器模式）</a>
+        `);
+      }
+    }
+
+    el('loadBtn').onclick = () => loadUrl(el('urlInput').value);
+    el('urlInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') loadUrl(el('urlInput').value);
+    });
+    el('fontMinus').onclick = () => { fontSize = Math.max(14, fontSize - 2); applyPrefs(); };
+    el('fontPlus').onclick = () => { fontSize = Math.min(28, fontSize + 2); applyPrefs(); };
+    el('themeBtn').onclick = () => {
+      currentTheme = themes[(themes.indexOf(currentTheme) + 1) % themes.length];
+      applyPrefs();
+    };
+    el('saveBtn').onclick = () => {
+      if (!currentArticle) return;
+      const items = getSaved().filter((i) => i.url !== currentArticle.url);
+      items.unshift(currentArticle);
+      localStorage.setItem('cr_saved', JSON.stringify(items.slice(0, 50)));
+      el('saveBtn').textContent = '已收藏';
+      setTimeout(() => (el('saveBtn').textContent = '收藏'), 1200);
+    };
+    el('listBtn').onclick = () => {
+      renderSavedList();
+      el('listView').classList.toggle('hidden');
+    };
+
+    applyPrefs();
+    renderSavedList();
+
+    const params = new URLSearchParams(location.search);
+    const incoming = params.get('url') || params.get('text') || '';
+    if (incoming) {
+      el('urlInput').value = incoming;
+      loadUrl(incoming);
+    }
+  </script>
+</body>
+</html>
