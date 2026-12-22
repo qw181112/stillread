@@ -21,3 +21,4 @@
 - **v1.0（2026-12-22）**：專案初始化，建立前後端與 GitHub Pages 自動部署工作流，修正兩處原始草稿貼上語法錯誤（Jina URL 與 `||` 運算子）。
 - **v1.1（2026-12-22）**：新增 AI 懶人包功能（Cloudflare Workers AI 免費版 + 24 小時快取 + `AI_PASSCODE` 通關密語一次性輸入 + 一般訪客零額度一鍵複製去問 Gemini / ChatGPT）；移除收藏與清單並新增「一鍵貼上並淨化」、網址列貼上即淨化與「自動展開 AI 懶人包」開關。
 - **v1.1.1（2026-12-22）**：修正數位時代等無限捲動新聞站誤抓廣編／推薦文問題，新增多篇 `<article>` 過濾、標題與正文相關性檢查、JSON-LD `articleBody` 救援及短網址跳轉後真實網址清洗。
+- **v1.2（2026-12-22）**：全面對齊個人作品集高標準，新增零依賴自動化單元測試（`tests/stillread.test.mjs`）、GitHub Actions CI Quality Gate（`.github/workflows/ci.yml`）、MIT `LICENSE`、Mermaid 系統架構圖與完整專業版 `README.md`。

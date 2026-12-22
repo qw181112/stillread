@@ -1,0 +1,30 @@
+name: CI Quality Gate
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: "worker/package-lock.json"
+
+      - name: Install worker dependencies
+        run: npm --prefix worker ci
+
+      - name: Syntax check (Worker)
+        run: node --check worker/worker.js
+
+      - name: Run automated unit & static integrity tests
+        run: node --test tests/stillread.test.mjs

@@ -485,3 +485,12 @@ export default {
     );
   },
 };
+
+export {
+  cleanUrl,
+  extractJsonLdArticle,
+  plainTextToHtml,
+  isContentRelevantToTitle,
+  pruneExtraArticles,
+  markdownToSimpleHtml,
+};
