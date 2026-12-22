@@ -1,6 +1,8 @@
 # StillRead（清淨閱讀器 Clean Reader v1.0）
 
-零伺服器、100% 免費的網頁淨化閱讀器（Cloudflare Workers + GitHub Pages PWA）。
+零伺服器、100% 免費的網頁淨化閱讀器（Cloudflare Workers + Static Assets PWA）。
+
+- **線上體驗**：https://stillread.stillread.workers.dev
 
 ## 功能特色
 - **雙層正文擷取**：主力採用 Mozilla Readability + LinkeDOM 解析，失敗時自動降級至 `r.jina.ai` 備援。

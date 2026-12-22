@@ -4,8 +4,9 @@
 - **名稱**：StillRead / 清淨閱讀器（Clean Reader v1.0）
 - **目標**：$0 無伺服器行動與桌面淨化閱讀器，一鍵移除廣告與雜訊、支援三種閱讀主題（深色 / 米白 / 亮白）、字體縮放、本機離線稍後閱讀清單、PWA 分享目標與 iOS 捷徑。
 - **GitHub 儲存庫**：`https://github.com/qw181112/stillread`
-- **GitHub Pages 網址**：`https://qw181112.github.io/stillread/`
-- **Cloudflare Worker 網址**：`https://clean-reader-worker.stillread.workers.dev`
+- **正式公開前端網址（Cloudflare）**：`https://stillread.stillread.workers.dev`（不顯示個人帳號，由 `wrangler.jsonc` 託管 `web/`）
+- **備用前端網址（GitHub Pages）**：`https://qw181112.github.io/stillread/`
+- **Cloudflare Worker 後端 API 網址**：`https://clean-reader-worker.stillread.workers.dev`
 
 ## 核心架構
 - **後端 (`worker/`)**：Cloudflare Worker（`clean-reader-worker`）
