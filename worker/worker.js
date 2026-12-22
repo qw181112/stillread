@@ -236,6 +236,110 @@ function markdownToSimpleHtml(md) {
     .join('\n');
 }
 
+function extractJsonLdArticle(document) {
+  const candidates = [];
+  const collect = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach(collect);
+      return;
+    }
+    if (Array.isArray(node['@graph'])) {
+      node['@graph'].forEach(collect);
+    }
+    const rawType = node['@type'];
+    const types = Array.isArray(rawType) ? rawType : [rawType];
+    const isArticle = types.some((t) =>
+      typeof t === 'string' && /Article|BlogPosting|NewsArticle/i.test(t)
+    );
+    if (isArticle && typeof node.articleBody === 'string' && node.articleBody.trim().length > 150) {
+      let byline = '';
+      if (typeof node.author === 'string') byline = node.author;
+      else if (Array.isArray(node.author)) {
+        byline = node.author.map((a) => (typeof a === 'string' ? a : a?.name || '')).filter(Boolean).join('、');
+      } else if (node.author && typeof node.author.name === 'string') {
+        byline = node.author.name;
+      }
+      candidates.push({
+        title: String(node.headline || node.name || '').trim(),
+        byline: byline.trim(),
+        siteName: String(node.publisher?.name || '').trim(),
+        articleBody: node.articleBody.replace(/\r\n/g, '\n').trim(),
+      });
+    }
+  };
+
+  document.querySelectorAll('script[type="application/ld+json"]').forEach((script) => {
+    try {
+      const parsed = JSON.parse(script.textContent || '');
+      collect(parsed);
+    } catch {}
+  });
+  return candidates[0] || null;
+}
+
+function plainTextToHtml(text) {
+  const decoded = String(text || '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&amp;/gi, '&')
+    .replace(/\r\n/g, '\n')
+    .trim();
+  const blocks = decoded.split(/\n+/).map((b) => b.trim()).filter(Boolean);
+  return blocks
+    .map((b) => {
+      const escaped = b
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+      return `<p>${escaped}</p>`;
+    })
+    .join('\n');
+}
+
+function isContentRelevantToTitle(title, contentText) {
+  const cleanTitle = String(title || '').trim();
+  const cleanBody = String(contentText || '').toLowerCase();
+  if (!cleanTitle || cleanTitle.length < 4 || !cleanBody) return true;
+
+  const tokens = [];
+  const alphaNums = cleanTitle.match(/[A-Za-z0-9]{2,}/g) || [];
+  alphaNums.forEach((t) => tokens.push(t.toLowerCase()));
+
+  const cjkRuns = cleanTitle.match(/[\u4e00-\u9fff]{2,}/g) || [];
+  cjkRuns.forEach((run) => {
+    for (let i = 0; i <= run.length - 2; i += 2) {
+      tokens.push(run.slice(i, i + 2));
+    }
+  });
+
+  const uniqueTokens = [...new Set(tokens)];
+  if (uniqueTokens.length === 0) return true;
+
+  let hits = 0;
+  for (const tok of uniqueTokens) {
+    if (cleanBody.includes(tok)) hits += 1;
+  }
+  return hits >= Math.min(2, uniqueTokens.length) || hits / uniqueTokens.length >= 0.25;
+}
+
+function pruneExtraArticles(document) {
+  const all = Array.from(document.querySelectorAll('article'));
+  if (all.length <= 1) return;
+  const topLevel = all.filter((el) => {
+    let p = el.parentElement;
+    while (p) {
+      if (p.tagName && p.tagName.toLowerCase() === 'article') return false;
+      p = p.parentElement;
+    }
+    return true;
+  });
+  if (topLevel.length > 1) {
+    topLevel.slice(1).forEach((el) => el.remove());
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
@@ -270,7 +374,8 @@ export default {
       );
     }
 
-    // 1. 主力：Readability 解析
+    // 1. 主力：Readability 解析（搭配多篇文章過濾、標題相關性檢查與 JSON-LD 救援）
+    let finalUrl = cleanedUrl;
     try {
       const res = await fetch(cleanedUrl, {
         redirect: 'follow',
@@ -283,23 +388,60 @@ export default {
       });
 
       if (res.ok) {
+        if (res.url) {
+          try {
+            finalUrl = cleanUrl(res.url);
+          } catch {
+            finalUrl = res.url;
+          }
+        }
         const html = await res.text();
         const { document } = parseHTML(html);
-        fixImagesAndLinks(document, cleanedUrl);
+        const jsonLd = extractJsonLdArticle(document);
+        const pageTitle =
+          document.querySelector('meta[property="og:title"]')?.getAttribute('content') ||
+          document.querySelector('title')?.textContent ||
+          jsonLd?.title ||
+          '';
+
+        pruneExtraArticles(document);
+        fixImagesAndLinks(document, finalUrl);
 
         const reader = new Readability(document, { charThreshold: 100 });
         const article = reader.parse();
 
-        if (article && article.textContent && article.textContent.trim().length > 150) {
+        const resolvedTitle = (article?.title || pageTitle || jsonLd?.title || '無標題').trim();
+        const readabilityOk =
+          article &&
+          article.textContent &&
+          article.textContent.trim().length > 150 &&
+          isContentRelevantToTitle(resolvedTitle, article.textContent);
+
+        if (readabilityOk) {
           return Response.json(
             {
               ok: true,
               source: 'readability',
-              url: cleanedUrl,
-              title: article.title || '無標題',
-              byline: article.byline || '',
-              siteName: article.siteName || new URL(cleanedUrl).hostname,
+              url: finalUrl,
+              title: resolvedTitle,
+              byline: article.byline || jsonLd?.byline || '',
+              siteName: article.siteName || jsonLd?.siteName || new URL(finalUrl).hostname,
               content: article.content,
+            },
+            { headers: CORS_HEADERS }
+          );
+        }
+
+        if (jsonLd && isContentRelevantToTitle(jsonLd.title || pageTitle, jsonLd.articleBody)) {
+          return Response.json(
+            {
+              ok: true,
+              source: 'json-ld',
+              url: finalUrl,
+              title: jsonLd.title || pageTitle || '無標題',
+              byline: jsonLd.byline || '',
+              siteName: jsonLd.siteName || new URL(finalUrl).hostname,
+              content: plainTextToHtml(jsonLd.articleBody),
             },
             { headers: CORS_HEADERS }
           );
@@ -309,7 +451,7 @@ export default {
 
     // 2. 備援：r.jina.ai
     try {
-      const jinaRes = await fetch(`https://r.jina.ai/${cleanedUrl}`, {
+      const jinaRes = await fetch(`https://r.jina.ai/${finalUrl}`, {
         headers: { 'X-Return-Format': 'markdown' },
       });
       if (jinaRes.ok) {
@@ -321,10 +463,10 @@ export default {
             {
               ok: true,
               source: 'jina-fallback',
-              url: cleanedUrl,
-              title: titleMatch ? titleMatch[1].trim() : new URL(cleanedUrl).hostname,
+              url: finalUrl,
+              title: titleMatch ? titleMatch[1].trim() : new URL(finalUrl).hostname,
               byline: '',
-              siteName: new URL(cleanedUrl).hostname,
+              siteName: new URL(finalUrl).hostname,
               content: markdownToSimpleHtml(bodyPart),
             },
             { headers: CORS_HEADERS }
